@@ -89,12 +89,14 @@ func (s *FirebaseStorage) GetName() string {
 // UpdateWithVersion 是"先 GET 再 PUT"，中间存在竞态窗口，因此 **不声明 CapabilityCAS**。
 // GetTime 返回的是本机时间，不是可信的跨节点服务端时钟，因此 **不声明 CapabilityReliableTime**。
 //
-// 结果是 NewStorageLock 会拒绝在它上面创建锁，这正是期望行为：宁可不可用，
-// 也不要拿一个会误判互斥的存储去承载分布式锁。
+// DeleteWithVersion 同样是"先 GET 校验版本、再无条件 DELETE"，两步之间别人可能已经把
+// 记录改成了新版本，删除会把这次新写入一并抹掉。这不是条件删除，所以 **也不声明
+// CapabilityAtomicDelete**（此前曾声明，与实现不符，属于虚标）。
+//
+// 结果是这个后端一个锁相关能力都不具备，NewStorageLock 会拒绝在它上面创建锁，
+// 这正是期望行为：宁可不可用，也不要拿一个会误判互斥的存储去承载分布式锁。
 func (s *FirebaseStorage) Capabilities() []storage.StorageCapability {
-	return []storage.StorageCapability{
-		storage.CapabilityAtomicDelete,
-	}
+	return []storage.StorageCapability{}
 }
 
 func (s *FirebaseStorage) CreateWithVersion(ctx context.Context, lockId string, version storage.Version, lockInformation *storage.LockInformation) error {
@@ -149,6 +151,13 @@ func (s *FirebaseStorage) Get(ctx context.Context, lockId string) (string, error
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
+	}
+
+	// Firebase REST 对不存在的 key 返回 200 + 字面量 null，而不是 404。
+	// 契约要求记录不存在时返回 ErrLockNotFound，这里必须把 null 翻译成它；
+	// 否则上层会把 "null" 当成一条存在的记录去反序列化，得到零值 LockInformation。
+	if trimmed := bytes.TrimSpace(body); len(trimmed) == 0 || string(trimmed) == "null" {
+		return "", ErrLockNotFound
 	}
 
 	return string(body), nil
@@ -208,6 +217,11 @@ func (s *FirebaseStorage) UpdateWithVersion(ctx context.Context, lockId string, 
 func (s *FirebaseStorage) DeleteWithVersion(ctx context.Context, lockId string, exceptedVersion storage.Version, lockInformation *storage.LockInformation) error {
 	current, err := s.Get(ctx, lockId)
 	if err != nil {
+		// 契约：条件写遇到记录不存在，返回 ErrVersionMiss（与"版本不匹配"是同一件事），
+		// 不能把哨兵 ErrLockNotFound 直接抛给上层 Free（它只认 ErrVersionMiss）。
+		if errors.Is(err, ErrLockNotFound) {
+			return storage_lock.ErrVersionMiss
+		}
 		return err
 	}
 
