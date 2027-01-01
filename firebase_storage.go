@@ -285,9 +285,11 @@ func (s *FirebaseStorage) List(ctx context.Context) (iterator.Iterator[*storage.
 }
 
 func (s *FirebaseStorage) Watch(ctx context.Context, lockId string) (<-chan *storage.LockInformation, error) {
-	// Firebase REST API 支持通过 SSE 监听变化
-	// 这里先返回一个简单的轮询监听
-	// TODO: 实现 SSE 监听以提高实时性
+	// 决策：Watch 保持 1s 轮询，不实现 SSE（历史遗留的待办已按此结论关闭）。
+	// 理由：SSE 走 Firebase 的流式 REST 端点，一条长连接要自己处理断流重连、事件 ID、
+	// 鉴权刷新与清理，实现和维护成本远高于收益；轮询 1s 对锁状态通知（探活/让位）已足够。
+	// 只有在确需亚秒级通知时才值得引入 SSE，届时单独实现一个 LockWatcher 替换这一行即可，
+	// 不影响其它后端。
 	return storage.NewPollingLockWatcher(s, 1*time.Second).Watch(ctx, lockId)
 }
 

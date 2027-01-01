@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- docs: `Watch` 的 SSE 待办改为明确决策（保持 1s 轮询，理由与将来的替换点写清）。
+
 - ci: workflow 改用 `go-version-file` 读取 go.mod 的 Go 版本，不再写死 1.23/1.25
 
 ## v0.0.3
