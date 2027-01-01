@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## v0.0.4
+_发布日期：2027-01-01_
 
 - docs: `Watch` 的 SSE 待办改为明确决策（保持 1s 轮询，理由与将来的替换点写清）。
 
